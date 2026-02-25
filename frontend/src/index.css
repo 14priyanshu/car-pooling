@@ -1,0 +1,202 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  * {
+    box-sizing: border-box;
+  }
+  body {
+    @apply font-sans bg-gray-50 text-gray-900 antialiased transition-colors duration-300;
+  }
+  .dark body {
+    @apply bg-gray-900 text-gray-100;
+  }
+}
+
+@layer components {
+  .btn-primary {
+    @apply bg-primary text-white px-6 py-3 rounded-xl font-semibold hover:bg-primary-dark transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+  .btn-secondary {
+    @apply bg-secondary text-white px-6 py-3 rounded-xl font-semibold hover:bg-secondary-dark transition-all duration-200;
+  }
+  .btn-outline {
+    @apply border-2 border-primary text-primary px-6 py-3 rounded-xl font-semibold hover:bg-primary hover:text-white transition-all duration-200;
+  }
+  .input-field {
+    @apply w-full px-4 py-3 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent transition-all duration-200 bg-white text-gray-900 placeholder:text-gray-400;
+  }
+  .dark .input-field {
+    @apply bg-gray-800 border-gray-600 text-gray-100 placeholder:text-gray-500;
+  }
+  .card {
+    @apply bg-white rounded-2xl shadow-sm border border-gray-100 p-6 hover:shadow-md transition-all duration-200;
+  }
+  .dark .card {
+    @apply bg-gray-800 border-gray-700 shadow-gray-900/30;
+  }
+  .badge {
+    @apply inline-flex items-center px-3 py-1 rounded-full text-sm font-medium;
+  }
+}
+
+/* Dark mode overrides for common text colors */
+.dark .text-gray-900 { color: #f3f4f6 !important; }
+.dark .text-gray-800 { color: #e5e7eb !important; }
+.dark .text-gray-700 { color: #d1d5db !important; }
+.dark .text-gray-600 { color: #9ca3af !important; }
+.dark .text-gray-500 { color: #9ca3af !important; }
+
+/* Dark mode background overrides */
+.dark .bg-gray-50 { background-color: #111827 !important; }
+.dark .bg-gray-100 { background-color: #1f2937 !important; }
+.dark .bg-white { background-color: #1f2937 !important; }
+
+/* Dark mode border overrides */
+.dark .border-gray-100 { border-color: #374151 !important; }
+.dark .border-gray-200 { border-color: #4b5563 !important; }
+
+/* Dark mode hover overrides */
+.dark .hover\:bg-gray-50:hover { background-color: #374151 !important; }
+.dark .hover\:bg-gray-100:hover { background-color: #374151 !important; }
+
+/* Keep specific colored backgrounds intact in dark mode */
+.dark .bg-blue-50 { background-color: #1e3a5f !important; }
+.dark .bg-green-50 { background-color: #14532d !important; }
+.dark .bg-yellow-50 { background-color: #422006 !important; }
+.dark .bg-purple-50 { background-color: #3b0764 !important; }
+.dark .bg-red-50 { background-color: #450a0a !important; }
+.dark .bg-green-100 { background-color: #166534 !important; }
+
+/* Dark mode for the navbar */
+.dark nav.bg-white {
+  background-color: #111827 !important;
+  border-color: #1f2937 !important;
+}
+
+/* Dark mode for the footer */
+.dark footer {
+  background-color: #030712 !important;
+}
+
+/* Smooth transition for dark mode */
+*, *::before, *::after {
+  transition-property: background-color, border-color, color;
+  transition-duration: 200ms;
+  transition-timing-function: ease;
+}
+/* Exclude animations from the transition override */
+.animate-spin, [class*="animate-"] {
+  transition-property: none !important;
+}
+
+/* ─── Pill toggle switch ───────────────────────────────── */
+.theme-toggle {
+  position: relative;
+  width: 120px;
+  height: 40px;
+  border-radius: 999px;
+  cursor: pointer;
+  border: none;
+  outline: none;
+  overflow: hidden;
+  transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* Light mode state */
+.theme-toggle.light {
+  background: #d5d9e0;
+  box-shadow: inset 2px 2px 6px rgba(0,0,0,0.15),
+              inset -2px -2px 6px rgba(255,255,255,0.7);
+}
+
+/* Dark mode state */
+.theme-toggle.dark-mode {
+  background: #3a4050;
+  box-shadow: inset 2px 2px 6px rgba(0,0,0,0.4),
+              inset -2px -2px 6px rgba(80,90,110,0.3);
+}
+
+/* The sliding knob */
+.theme-toggle .knob {
+  position: absolute;
+  top: 4px;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+  z-index: 2;
+}
+
+.theme-toggle.light .knob {
+  left: 4px;
+  background: linear-gradient(145deg, #e6e9ef, #c8ccd4);
+  box-shadow: 2px 2px 6px rgba(0,0,0,0.15),
+              -1px -1px 4px rgba(255,255,255,0.6);
+}
+
+.theme-toggle.dark-mode .knob {
+  left: calc(100% - 36px);
+  background: linear-gradient(145deg, #535b6e, #454d5e);
+  box-shadow: 2px 2px 6px rgba(0,0,0,0.3),
+              -1px -1px 4px rgba(100,110,130,0.2);
+}
+
+/* Icon inside knob */
+.theme-toggle .knob svg {
+  width: 18px;
+  height: 18px;
+}
+
+.theme-toggle.light .knob svg {
+  color: #8a8e96;
+}
+
+.theme-toggle.dark-mode .knob svg {
+  color: #9ba3b4;
+}
+
+/* Label text */
+.theme-toggle .label-text {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  line-height: 1.2;
+  text-align: center;
+  transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+  z-index: 1;
+  white-space: pre-line;
+}
+
+.theme-toggle.light .label-text {
+  right: 12px;
+  color: #8a8e96;
+}
+
+.theme-toggle.dark-mode .label-text {
+  left: 10px;
+  color: #7a8294;
+}
+
+/* Mobile: smaller toggle */
+@media (max-width: 767px) {
+  .theme-toggle {
+    width: 100px;
+    height: 34px;
+  }
+  .theme-toggle .knob {
+    width: 26px;
+    height: 26px;
+  }
+  .theme-toggle.light .knob { left: 4px; }
+  .theme-toggle.dark-mode .knob { left: calc(100% - 30px); }
+  .theme-toggle .knob svg { width: 14px; height: 14px; }
+  .theme-toggle .label-text { font-size: 7px; }
+}

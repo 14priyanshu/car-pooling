@@ -1,0 +1,163 @@
+"""Serializers for rides, bookings, and reviews."""
+from rest_framework import serializers
+from django.contrib.auth import get_user_model
+from accounts.serializers import UserSerializer
+from .models import Ride, Booking, Review
+
+User = get_user_model()
+
+
+class RideDriverSerializer(serializers.ModelSerializer):
+    """Minimal driver info shown on each ride card."""
+    profile_picture_url = serializers.SerializerMethodField()
+
+    class Meta:
+        model = User
+        fields = ['id', 'full_name', 'rating', 'profile_picture_url', 'total_rides']
+
+    def get_profile_picture_url(self, obj):
+        request = self.context.get('request')
+        if obj.profile_picture and request:
+            return request.build_absolute_uri(obj.profile_picture.url)
+        return None
+
+
+class RideSerializer(serializers.ModelSerializer):
+    """Full ride details with nested driver info."""
+    driver = RideDriverSerializer(read_only=True)
+    is_booked_by_me = serializers.SerializerMethodField()
+    duration_estimate = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Ride
+        fields = [
+            'id', 'driver',
+            'from_city', 'to_city', 'from_address', 'to_address',
+            'from_lat', 'from_lng', 'to_lat', 'to_lng',
+            'departure_date', 'departure_time', 'estimated_arrival_time',
+            'total_seats', 'available_seats', 'price_per_seat',
+            'max_back_seat', 'instant_booking',
+            'preferences', 'description', 'status',
+            'is_booked_by_me', 'duration_estimate',
+            'created_at',
+        ]
+        read_only_fields = [
+            'id', 'driver', 'available_seats', 'status', 'created_at',
+        ]
+
+    def get_is_booked_by_me(self, obj):
+        request = self.context.get('request')
+        if request and request.user.is_authenticated:
+            return Booking.objects.filter(
+                ride=obj, passenger=request.user
+            ).exclude(status='cancelled').exists()
+        return False
+
+    def get_duration_estimate(self, obj):
+        """Simple string estimate (real app would call Maps API)."""
+        if obj.departure_time and obj.estimated_arrival_time:
+            from datetime import datetime, date
+            dep = datetime.combine(date.today(), obj.departure_time)
+            arr = datetime.combine(date.today(), obj.estimated_arrival_time)
+            diff = arr - dep
+            hours, remainder = divmod(diff.seconds, 3600)
+            minutes = remainder // 60
+            if hours:
+                return f'{hours}h {minutes}m'
+            return f'{minutes}m'
+        return None
+
+
+class CreateRideSerializer(serializers.ModelSerializer):
+    """Used for POST /api/rides/ — driver posts a new ride."""
+
+    class Meta:
+        model = Ride
+        fields = [
+            'from_city', 'to_city', 'from_address', 'to_address',
+            'from_lat', 'from_lng', 'to_lat', 'to_lng',
+            'departure_date', 'departure_time', 'estimated_arrival_time',
+            'total_seats', 'price_per_seat',
+            'max_back_seat', 'instant_booking',
+            'preferences', 'description',
+        ]
+
+    def validate_total_seats(self, value):
+        if value < 1 or value > 8:
+            raise serializers.ValidationError('Seats must be between 1 and 8.')
+        return value
+
+    def validate_price_per_seat(self, value):
+        if value < 0:
+            raise serializers.ValidationError('Price cannot be negative.')
+        return value
+
+    def create(self, validated_data):
+        # available_seats = total_seats set in model.save()
+        validated_data['driver'] = self.context['request'].user
+        return super().create(validated_data)
+
+
+class BookingSerializer(serializers.ModelSerializer):
+    """Booking details with nested ride and passenger info."""
+    ride = RideSerializer(read_only=True)
+    passenger = UserSerializer(read_only=True)
+    payment_status = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Booking
+        fields = [
+            'id', 'ride', 'passenger', 'seats_booked',
+            'total_price', 'status', 'payment_status', 'created_at',
+        ]
+        read_only_fields = ['id', 'ride', 'passenger', 'total_price', 'status', 'created_at']
+
+    def get_payment_status(self, obj):
+        if hasattr(obj, 'payment'):
+            return obj.payment.status
+        return 'unpaid'
+
+
+class CreateBookingSerializer(serializers.Serializer):
+    """
+    POST /api/bookings/
+    Validates requested seats against available_seats BEFORE the atomic
+    transaction to give fast validation errors without hitting the DB lock.
+    """
+    ride_id = serializers.IntegerField()
+    seats_booked = serializers.IntegerField(min_value=1, max_value=4)
+
+    def validate(self, attrs):
+        from .models import Ride
+        try:
+            ride = Ride.objects.get(pk=attrs['ride_id'], status='active')
+        except Ride.DoesNotExist:
+            raise serializers.ValidationError({'ride_id': 'Ride not found or not active.'})
+
+        if ride.available_seats < attrs['seats_booked']:
+            raise serializers.ValidationError({
+                'seats_booked': f'Only {ride.available_seats} seat(s) available.'
+            })
+
+        # Don't let driver book their own ride
+        request = self.context.get('request')
+        if request and ride.driver_id == request.user.id:
+            raise serializers.ValidationError({'ride_id': 'Cannot book your own ride.'})
+
+        # Prevent duplicate booking
+        if request and Booking.objects.filter(
+            ride=ride, passenger=request.user
+        ).exclude(status='cancelled').exists():
+            raise serializers.ValidationError({'ride_id': 'You already booked this ride.'})
+
+        attrs['ride'] = ride
+        return attrs
+
+
+class ReviewSerializer(serializers.ModelSerializer):
+    reviewer_name = serializers.CharField(source='reviewer.full_name', read_only=True)
+
+    class Meta:
+        model = Review
+        fields = ['id', 'reviewer_name', 'rating', 'comment', 'created_at']
+        read_only_fields = ['id', 'reviewer_name', 'created_at']
