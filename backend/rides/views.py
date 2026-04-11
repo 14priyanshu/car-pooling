@@ -14,8 +14,10 @@ Example sequence for 2 concurrent requests (both requesting last seat):
   Req1: available_seats=1, books it, available_seats=0; COMMIT
   Req2: Gets lock, sees available_seats=0, returns 400 "No seats"
 """
+from datetime import date, timedelta
 from django.db import transaction
 from django.db.models import F, Q
+from django.utils import timezone
 from rest_framework import generics, status, permissions, filters
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -78,7 +80,11 @@ class RideListCreateView(generics.ListCreateAPIView):
         return RideSerializer
 
     def get_queryset(self):
-        qs = Ride.objects.select_related('driver').filter(status='active')
+        # LOGIC-05: Exclude past rides by default
+        qs = Ride.objects.select_related('driver').filter(
+            status='active',
+            departure_date__gte=date.today(),
+        )
 
         params = self.request.query_params
         from_city = params.get('from_city', '').strip()
@@ -151,8 +157,8 @@ class RideDetailView(generics.RetrieveUpdateDestroyAPIView):
             return Response({'error': 'Not your ride.'}, status=403)
         ride.status = 'cancelled'
         ride.save()
-        # Refund/cancel all pending bookings
-        ride.bookings.filter(status='confirmed').update(status='cancelled')
+        # Cancel ALL active bookings (pending + confirmed)
+        ride.bookings.filter(status__in=['confirmed', 'pending']).update(status='cancelled')
         return Response({'message': 'Ride cancelled.'})
 
 
@@ -203,6 +209,7 @@ class BookingCreateView(generics.CreateAPIView):
                 seats_booked=seats_requested,
                 total_price=total_price,
                 status='pending',
+                expires_at=timezone.now() + timedelta(minutes=15),
             )
 
             # Decrement atomically via F() expression
@@ -251,7 +258,7 @@ class MyBookingsView(generics.ListAPIView):
         return (
             Booking.objects
             .filter(passenger=self.request.user)
-            .select_related('ride', 'ride__driver', 'passenger')
+            .select_related('ride', 'ride__driver', 'passenger', 'payment')
             .order_by('-created_at')
         )
 
@@ -271,18 +278,35 @@ class CancelBookingView(APIView):
         except Booking.DoesNotExist:
             return Response({'error': 'Booking not found.'}, status=404)
 
-        if booking.status == 'cancelled':
-            return Response({'error': 'Already cancelled.'}, status=400)
+        if booking.status in ('cancelled', 'completed'):
+            return Response(
+                {'error': f'Cannot cancel a {booking.status} booking.'}, status=400
+            )
 
         with transaction.atomic():
+            # Lock booking to prevent double-cancel race condition
+            booking = Booking.objects.select_for_update().get(pk=pk, passenger=request.user)
+            if booking.status in ('cancelled', 'completed'):
+                return Response(
+                    {'error': f'Cannot cancel a {booking.status} booking.'}, status=400
+                )
             booking.status = 'cancelled'
-            booking.save()
-            # Restore seats
+            booking.save(update_fields=['status'])
+            # Restore seats atomically
             Ride.objects.filter(pk=booking.ride_id).update(
                 available_seats=F('available_seats') + booking.seats_booked
             )
             # If ride was full, re-activate it
             Ride.objects.filter(pk=booking.ride_id, status='full').update(status='active')
+
+            # LOGIC-04: Trigger refund if payment was made
+            try:
+                payment = booking.payment
+                if payment.status == 'succeeded':
+                    payment.status = 'refunded'
+                    payment.save(update_fields=['status'])
+            except Exception:
+                pass  # No payment exists for this booking
 
         return Response({'message': 'Booking cancelled and seats restored.'})
 
@@ -320,3 +344,39 @@ class ReviewCreateView(generics.CreateAPIView):
             booking=booking,
         )
         return Response(serializer.data, status=201)
+
+
+# ─── Admin API Views ──────────────────────────────────────────────────────────
+
+class AdminPagination(PageNumberPagination):
+    """PERF-03: Bounded pagination for admin endpoints."""
+    page_size = 50
+    page_size_query_param = 'page_size'
+    max_page_size = 200
+
+
+class AdminRideListView(generics.ListAPIView):
+    """GET /api/admin/rides/ — list all rides (admin only)."""
+    serializer_class = RideSerializer
+    permission_classes = [permissions.IsAdminUser]
+    pagination_class = AdminPagination
+    queryset = Ride.objects.select_related('driver').all().order_by('-created_at')
+
+
+class AdminRideDeleteView(generics.DestroyAPIView):
+    """DELETE /api/admin/rides/<pk>/ — delete a ride (admin only)."""
+    queryset = Ride.objects.all()
+    permission_classes = [permissions.IsAdminUser]
+
+
+class AdminBookingListView(generics.ListAPIView):
+    """GET /api/admin/bookings/ — list all bookings (admin only)."""
+    serializer_class = BookingSerializer
+    permission_classes = [permissions.IsAdminUser]
+    pagination_class = AdminPagination
+    queryset = (
+        Booking.objects
+        .select_related('ride', 'ride__driver', 'passenger')
+        .all()
+        .order_by('-created_at')
+    )

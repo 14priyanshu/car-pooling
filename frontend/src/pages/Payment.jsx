@@ -2,34 +2,40 @@
  * Payment page — mock Stripe flow.
  *
  * Payment steps:
- * 1. Load booking details
+ * 1. Load booking details (from Redux or fetch on mount)
  * 2. User clicks "Pay" → POST /api/payments/create-intent/ → get payment_id
- * 3. User clicks "Confirm" → POST /api/payments/confirm/
+ * 3. Auto-confirm → POST /api/payments/confirm/
  *    - Backend marks payment succeeded and confirms booking
- *    - Passes simulate_failure to test failure path
  */
 import { useState, useEffect } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
-import { useSelector } from 'react-redux'
+import { useSelector, useDispatch } from 'react-redux'
+import { fetchMyBookings } from '../features/bookingSlice'
 import { toast } from 'react-toastify'
 import * as api from '../api/api'
 
 export default function Payment() {
   const { bookingId } = useParams()
   const navigate = useNavigate()
+  const dispatch = useDispatch()
   const { list: bookings } = useSelector((s) => s.booking)
   const booking = bookings.find(b => String(b.id) === bookingId)
   const [step, setStep] = useState('review') // review | processing | success | failed
-  const [paymentId, setPaymentId] = useState(null)
   const [card, setCard] = useState({ number: '', expiry: '', cvv: '', name: '' })
-  const [simulateFailure, setSimulateFailure] = useState(false)
+
+  // Fetch bookings if store is empty (e.g. page refresh)
+  useEffect(() => {
+    if (bookings.length === 0) {
+      dispatch(fetchMyBookings())
+    }
+  }, [dispatch, bookings.length])
 
   useEffect(() => {
     if (!booking && bookings.length > 0) {
       toast.error('Booking not found')
       navigate('/my-bookings')
     }
-  }, [booking, bookings])
+  }, [booking, bookings, navigate])
 
   const handleCreateIntent = async (e) => {
     e.preventDefault()
@@ -40,11 +46,11 @@ export default function Payment() {
     setStep('processing')
     try {
       const { data } = await api.createPaymentIntent(bookingId)
-      setPaymentId(data.payment_id)
       // Simulate card processing delay
       await new Promise(r => setTimeout(r, 2000))
-      const { data: confirmData } = await api.confirmPayment(data.payment_id, simulateFailure)
-      if (confirmData.status === 'succeeded') {
+      const { data: confirmData } = await api.confirmPayment(data.payment_id)
+      // Backend returns 'payment_status', NOT 'status'
+      if (confirmData.payment_status === 'succeeded') {
         setStep('success')
         toast.success('Payment successful! Booking confirmed.')
       } else {
@@ -117,13 +123,6 @@ export default function Payment() {
                 value={card.cvv} onChange={e => setCard({ ...card, cvv: e.target.value.replace(/\D/g, '') })} />
             </div>
           </div>
-
-          {/* Dev helper */}
-          <label className='flex items-center gap-2 text-sm text-red-500 cursor-pointer'>
-            <input type='checkbox' checked={simulateFailure}
-              onChange={e => setSimulateFailure(e.target.checked)} />
-            [Dev] Simulate payment failure
-          </label>
 
           <button type='submit' className='btn-primary w-full text-lg py-4'>
             💳 Pay ₹{booking.total_price}

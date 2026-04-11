@@ -95,14 +95,14 @@ export default function AdminPanel() {
                         </span>
                       </td>
                       <td className='px-4 py-3'>
-                        <span className={`badge text-xs ${u.is_active ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-600'}`}>
-                          {u.is_active ? 'Active' : 'Blocked'}
+                        <span className={`badge text-xs ${u.is_blocked ? 'bg-red-100 text-red-600' : 'bg-green-100 text-green-700'}`}>
+                          {u.is_blocked ? 'Blocked' : 'Active'}
                         </span>
                       </td>
                       <td className='px-4 py-3'>
-                        <button onClick={() => blockUser(u.id, !u.is_active)}
-                          className={`text-xs font-medium px-3 py-1 rounded-lg border ${u.is_active ? 'border-red-200 text-red-500 hover:bg-red-50' : 'border-green-200 text-green-600 hover:bg-green-50'}`}>
-                          {u.is_active ? 'Block' : 'Unblock'}
+                        <button onClick={() => blockUser(u.id, u.is_blocked)}
+                          className={`text-xs font-medium px-3 py-1 rounded-lg border ${!u.is_blocked ? 'border-red-200 text-red-500 hover:bg-red-50' : 'border-green-200 text-green-600 hover:bg-green-50'}`}>
+                          {u.is_blocked ? 'Unblock' : 'Block'}
                         </button>
                       </td>
                     </tr>

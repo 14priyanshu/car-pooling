@@ -31,6 +31,7 @@ from .serializers import (
     RegisterSerializer, UserSerializer, UpdateProfileSerializer,
     DriverProfileSerializer, OTPVerifySerializer, ResendOTPSerializer,
     ForgotPasswordSerializer, ResetPasswordSerializer, ChangePasswordSerializer,
+    LoginSerializer, AdminUserSerializer,
 )
 
 User = get_user_model()
@@ -128,11 +129,14 @@ class RegisterView(generics.CreateAPIView):
         except Exception as e:
             print(f'[ERROR] Email OTP failed: {e}')
 
-        send_phone_otp(user, phone_otp)
+        # INT-02: Wrap phone OTP in try/except to prevent ghost users on Twilio failure
+        try:
+            send_phone_otp(user, phone_otp)
+        except Exception as e:
+            print(f'[ERROR] Phone OTP failed: {e}')
 
         return Response({
             'message': 'Registration successful. OTP sent to email and phone.',
-            'user_id': user.id,
             'email': user.email,
         }, status=status.HTTP_201_CREATED)
 
@@ -159,7 +163,7 @@ class VerifyOTPView(generics.GenericAPIView):
     """
     serializer_class = OTPVerifySerializer
     permission_classes = [permissions.AllowAny]
-    throttle_classes = []  # Disabled for dev — re-enable [OTPRateThrottle] in production
+    throttle_classes = [OTPRateThrottle]
 
     def post(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
@@ -172,8 +176,11 @@ class VerifyOTPView(generics.GenericAPIView):
         try:
             user = User.objects.get(email=email)
         except User.DoesNotExist:
+            # SEC-03: Don't reveal whether email exists
             return Response(
-                {'error': 'User not found.'}, status=status.HTTP_404_NOT_FOUND
+                {'message': f'{otp_type.capitalize()} verified successfully.',
+                 'is_fully_verified': False},
+                status=status.HTTP_200_OK,
             )
 
         # Use select_for_update to prevent concurrent verification
@@ -225,7 +232,7 @@ class ResendOTPView(generics.GenericAPIView):
     """
     serializer_class = ResendOTPSerializer
     permission_classes = [permissions.AllowAny]
-    throttle_classes = []  # Disabled for dev — re-enable [OTPRateThrottle] in production
+    throttle_classes = [OTPRateThrottle]
 
     def post(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
@@ -237,7 +244,8 @@ class ResendOTPView(generics.GenericAPIView):
         try:
             user = User.objects.get(email=email)
         except User.DoesNotExist:
-            return Response({'error': 'User not found.'}, status=404)
+            # SEC-03: Don't reveal whether email exists
+            return Response({'message': f'New OTP sent to your {otp_type}.'})
 
         # Invalidate existing OTPs of this type
         OTPVerification.objects.filter(
@@ -273,8 +281,12 @@ class LoginView(generics.GenericAPIView):
     permission_classes = [permissions.AllowAny]
 
     def post(self, request, *args, **kwargs):
-        email = request.data.get('email', '').lower().strip()
-        password = request.data.get('password', '')
+        serializer = LoginSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        # Use normalize_email to match registration (only lowercases domain part)
+        email = User.objects.normalize_email(serializer.validated_data['email'])
+        password = serializer.validated_data['password']
 
         try:
             user = User.objects.get(email=email)
@@ -359,8 +371,14 @@ class DriverProfileView(generics.RetrieveUpdateAPIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def get_object(self):
-        obj, _ = DriverProfile.objects.get_or_create(user=self.request.user)
-        return obj
+        try:
+            return DriverProfile.objects.get(user=self.request.user)
+        except DriverProfile.DoesNotExist:
+            if self.request.method == 'GET':
+                from rest_framework.exceptions import NotFound
+                raise NotFound('Driver profile not found. Send a PATCH with car details to create one.')
+            # For PATCH/PUT — create a new profile
+            return DriverProfile(user=self.request.user)
 
     def update(self, request, *args, **kwargs):
         kwargs['partial'] = True
@@ -452,3 +470,40 @@ class ChangePasswordView(generics.GenericAPIView):
         user.set_password(serializer.validated_data['new_password'])
         user.save()
         return Response({'message': 'Password changed successfully.'})
+
+
+# ─── Admin API Views ──────────────────────────────────────────────────────────
+
+class AdminUserListView(generics.ListAPIView):
+    """GET /api/admin/users/ — list all users (admin only)."""
+    serializer_class = AdminUserSerializer
+    permission_classes = [permissions.IsAdminUser]
+    queryset = User.objects.all().order_by('-date_joined')
+
+
+class AdminBlockUserView(generics.GenericAPIView):
+    """POST /api/admin/users/<pk>/block/ — block a user."""
+    permission_classes = [permissions.IsAdminUser]
+
+    def post(self, request, pk):
+        try:
+            user = User.objects.get(pk=pk)
+        except User.DoesNotExist:
+            return Response({'error': 'User not found.'}, status=404)
+        user.is_blocked = True
+        user.save(update_fields=['is_blocked'])
+        return Response({'message': f'{user.full_name} has been blocked.'})
+
+
+class AdminUnblockUserView(generics.GenericAPIView):
+    """POST /api/admin/users/<pk>/unblock/ — unblock a user."""
+    permission_classes = [permissions.IsAdminUser]
+
+    def post(self, request, pk):
+        try:
+            user = User.objects.get(pk=pk)
+        except User.DoesNotExist:
+            return Response({'error': 'User not found.'}, status=404)
+        user.is_blocked = False
+        user.save(update_fields=['is_blocked'])
+        return Response({'message': f'{user.full_name} has been unblocked.'})

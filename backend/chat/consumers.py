@@ -72,6 +72,9 @@ class RideChatConsumer(AsyncWebsocketConsumer):
             content = data.get('message', '').strip()
             if not content:
                 return
+            # EDGE-04: Enforce max message length
+            if len(content) > 2000:
+                content = content[:2000]
 
             # Save to DB
             message = await self._save_message(

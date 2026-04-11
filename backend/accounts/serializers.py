@@ -30,11 +30,12 @@ class RegisterSerializer(serializers.ModelSerializer):
         return attrs
 
     def validate_phone(self, value):
-        # Basic phone validation — must start with +
+        import re
         value = value.strip()
-        if not value.startswith('+'):
+        if not re.match(r'^\+[1-9]\d{6,14}$', value):
             raise serializers.ValidationError(
-                'Phone number must be in international format, e.g. +919876543210'
+                'Phone must be in E.164 format (e.g. +919876543210). '
+                '7–15 digits with country code.'
             )
         return value
 
@@ -48,6 +49,7 @@ class UserSerializer(serializers.ModelSerializer):
     """Full user profile serializer."""
     profile_picture_url = serializers.SerializerMethodField()
     has_driver_profile = serializers.SerializerMethodField()
+    is_verified = serializers.BooleanField(read_only=True)
 
     class Meta:
         model = User
@@ -70,7 +72,10 @@ class UserSerializer(serializers.ModelSerializer):
         return None
 
     def get_has_driver_profile(self, obj):
-        return hasattr(obj, 'driver_profile')
+        try:
+            return obj.driver_profile is not None
+        except DriverProfile.DoesNotExist:
+            return False
 
 
 class UpdateProfileSerializer(serializers.ModelSerializer):
@@ -159,3 +164,23 @@ class ChangePasswordSerializer(serializers.Serializer):
         if attrs['new_password'] != attrs['new_password2']:
             raise serializers.ValidationError({'new_password': 'Passwords do not match.'})
         return attrs
+
+
+class LoginSerializer(serializers.Serializer):
+    """Validates login input — email + password."""
+    email = serializers.EmailField()
+    password = serializers.CharField()
+
+
+class AdminUserSerializer(serializers.ModelSerializer):
+    """Serializer for admin panel user list — includes is_blocked field."""
+    is_verified = serializers.BooleanField(read_only=True)
+
+    class Meta:
+        model = User
+        fields = [
+            'id', 'email', 'full_name', 'phone',
+            'is_email_verified', 'is_phone_verified', 'is_verified',
+            'is_active', 'is_blocked', 'is_staff',
+            'rating', 'total_rides', 'date_joined',
+        ]

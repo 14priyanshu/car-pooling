@@ -56,12 +56,15 @@ class RideSerializer(serializers.ModelSerializer):
     def get_duration_estimate(self, obj):
         """Simple string estimate (real app would call Maps API)."""
         if obj.departure_time and obj.estimated_arrival_time:
-            from datetime import datetime, date
+            from datetime import datetime, date, timedelta
             dep = datetime.combine(date.today(), obj.departure_time)
             arr = datetime.combine(date.today(), obj.estimated_arrival_time)
             diff = arr - dep
-            hours, remainder = divmod(diff.seconds, 3600)
-            minutes = remainder // 60
+            # Handle overnight rides (arrival is next day)
+            if diff.total_seconds() < 0:
+                diff += timedelta(days=1)
+            total_minutes = int(diff.total_seconds()) // 60
+            hours, minutes = divmod(total_minutes, 60)
             if hours:
                 return f'{hours}h {minutes}m'
             return f'{minutes}m'
@@ -88,13 +91,38 @@ class CreateRideSerializer(serializers.ModelSerializer):
         return value
 
     def validate_price_per_seat(self, value):
-        if value < 0:
-            raise serializers.ValidationError('Price cannot be negative.')
+        if value <= 0:
+            raise serializers.ValidationError('Price must be greater than zero.')
+        if value > 50000:
+            raise serializers.ValidationError('Price per seat cannot exceed ₹50,000.')
         return value
 
+    def validate_departure_date(self, value):
+        from datetime import date
+        if value < date.today():
+            raise serializers.ValidationError('Departure date cannot be in the past.')
+        return value
+
+    def validate(self, attrs):
+        # VAL-05: from and to city cannot be the same
+        from_city = attrs.get('from_city', '').strip().lower()
+        to_city = attrs.get('to_city', '').strip().lower()
+        if from_city and to_city and from_city == to_city:
+            raise serializers.ValidationError(
+                {'to_city': 'Destination city cannot be the same as departure city.'}
+            )
+        return attrs
+
     def create(self, validated_data):
-        # available_seats = total_seats set in model.save()
-        validated_data['driver'] = self.context['request'].user
+        # VAL-01: Require driver profile to post a ride
+        user = self.context['request'].user
+        try:
+            user.driver_profile
+        except Exception:
+            raise serializers.ValidationError(
+                'You need to create a driver profile before posting rides.'
+            )
+        validated_data['driver'] = user
         return super().create(validated_data)
 
 
@@ -147,8 +175,19 @@ class CreateBookingSerializer(serializers.Serializer):
         # Prevent duplicate booking
         if request and Booking.objects.filter(
             ride=ride, passenger=request.user
-        ).exclude(status='cancelled').exists():
+        ).exclude(status__in=['cancelled', 'expired']).exists():
             raise serializers.ValidationError({'ride_id': 'You already booked this ride.'})
+
+        # VAL-04: Limit active bookings to prevent seat hoarding
+        if request:
+            active_count = Booking.objects.filter(
+                passenger=request.user,
+                status__in=['pending', 'confirmed'],
+            ).count()
+            if active_count >= 10:
+                raise serializers.ValidationError(
+                    'Maximum 10 active bookings allowed. Cancel or complete existing ones first.'
+                )
 
         attrs['ride'] = ride
         return attrs

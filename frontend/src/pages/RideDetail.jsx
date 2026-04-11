@@ -4,7 +4,6 @@ import { useDispatch, useSelector } from 'react-redux'
 import { fetchRideDetail } from '../features/ridesSlice'
 import { createBooking } from '../features/bookingSlice'
 import { toast } from 'react-toastify'
-import * as api from '../api/api'
 
 const PREFS = { ac: '❄️ AC', music: '🎵 Music', pets: '🐾 Pets', smoking: '🚬 Smoking', luggage: '🧳 Extra Luggage' }
 
@@ -20,7 +19,6 @@ export default function RideDetail() {
 
   useEffect(() => {
     dispatch(fetchRideDetail(id))
-    api.getChatHistory(id).catch(() => {}) // prefetch
   }, [id, dispatch])
 
   const handleBook = async () => {

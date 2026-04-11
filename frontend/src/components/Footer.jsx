@@ -5,7 +5,7 @@ export default function Footer() {
     <footer className='bg-gray-900 text-gray-400 py-12 mt-auto'>
       <div className='max-w-7xl mx-auto px-4 grid grid-cols-1 md:grid-cols-4 gap-8'>
         <div>
-          <h3 className='text-white font-bold text-lg mb-3'>CarpoolApp</h3>
+          <h3 className='text-white font-bold text-lg mb-3'>CommuteX</h3>
           <p className='text-sm'>Share rides, save money, reduce your carbon footprint.</p>
         </div>
         <div>
@@ -32,7 +32,7 @@ export default function Footer() {
         </div>
       </div>
       <div className='max-w-7xl mx-auto px-4 mt-8 pt-8 border-t border-gray-800 text-center text-sm'>
-        © 2025 CarpoolApp. All rights reserved.
+        © 2025 CommuteX. All rights reserved.
       </div>
     </footer>
   )

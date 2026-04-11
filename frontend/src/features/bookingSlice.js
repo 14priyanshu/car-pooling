@@ -55,7 +55,8 @@ const bookingSlice = createSlice({
         state.list = []
       })
       .addCase(cancelBooking.fulfilled, (state, action) => {
-        state.list = state.list.filter(b => b.id !== action.payload)
+        const idx = state.list.findIndex(b => b.id === action.payload)
+        if (idx !== -1) state.list[idx].status = 'cancelled'
         toast.success('Booking cancelled.')
       })
   },

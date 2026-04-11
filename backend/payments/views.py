@@ -34,20 +34,24 @@ class CreatePaymentIntentView(APIView):
 
     def post(self, request):
         booking_id = request.data.get('booking_id')
-        try:
-            booking = Booking.objects.get(pk=booking_id, passenger=request.user, status='pending')
-        except Booking.DoesNotExist:
-            return Response({'error': 'Booking not found or already paid.'}, status=404)
+        # RACE-02: Atomic lock to prevent duplicate Payment creation
+        with transaction.atomic():
+            try:
+                booking = Booking.objects.select_for_update().get(
+                    pk=booking_id, passenger=request.user, status='pending'
+                )
+            except Booking.DoesNotExist:
+                return Response({'error': 'Booking not found or already paid.'}, status=404)
 
-        # Idempotency — return existing payment if already created
-        payment, created = Payment.objects.get_or_create(
-            booking=booking,
-            defaults={
-                'amount': booking.total_price,
-                'stripe_payment_intent_id': f'mock_pi_{uuid.uuid4().hex[:16]}',
-                'stripe_client_secret': f'mock_pi_{uuid.uuid4().hex[:16]}_secret_{uuid.uuid4().hex[:8]}',
-            }
-        )
+            # Idempotency — return existing payment if already created
+            payment, created = Payment.objects.get_or_create(
+                booking=booking,
+                defaults={
+                    'amount': booking.total_price,
+                    'stripe_payment_intent_id': f'mock_pi_{uuid.uuid4().hex[:16]}',
+                    'stripe_client_secret': f'mock_pi_{uuid.uuid4().hex[:16]}_secret_{uuid.uuid4().hex[:8]}',
+                }
+            )
 
         return Response({
             'client_secret': payment.stripe_client_secret,
@@ -69,7 +73,12 @@ class ConfirmPaymentView(APIView):
 
     def post(self, request):
         payment_id = request.data.get('payment_id')
-        simulate_failure = request.data.get('simulate_failure', False)
+        # SEC-04: Only allow failure simulation in DEBUG mode
+        from django.conf import settings as django_settings
+        simulate_failure = (
+            request.data.get('simulate_failure', False)
+            and django_settings.DEBUG
+        )
 
         try:
             payment = Payment.objects.select_related('booking').get(
@@ -77,6 +86,12 @@ class ConfirmPaymentView(APIView):
             )
         except Payment.DoesNotExist:
             return Response({'error': 'Payment not found.'}, status=404)
+
+        # SEC-02: Prevent double-confirm
+        if payment.status == 'succeeded':
+            return Response({'message': 'Payment already confirmed.', 'payment_status': 'succeeded'})
+        if payment.status in ('failed', 'refunded'):
+            return Response({'error': f'Payment is {payment.status}. Create a new payment.'}, status=400)
 
         with transaction.atomic():
             if simulate_failure:

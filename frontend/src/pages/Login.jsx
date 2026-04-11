@@ -36,7 +36,7 @@ export default function Login() {
             <span className='text-white font-bold text-2xl'>C</span>
           </div>
           <h1 className='text-3xl font-bold'>Welcome back</h1>
-          <p className='text-gray-500 mt-2'>Sign in to your CarpoolApp account</p>
+          <p className='text-gray-500 mt-2'>Sign in to your CommuteX account</p>
         </div>
 
         {/* Verification banner */}

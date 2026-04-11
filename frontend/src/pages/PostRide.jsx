@@ -15,6 +15,7 @@ export default function PostRide() {
     preferences: [], description: '',
   })
   const [loading, setLoading] = useState(false)
+  const today = new Date().toISOString().split('T')[0]
 
   const togglePref = (p) => setForm(f => ({
     ...f,
@@ -23,6 +24,27 @@ export default function PostRide() {
 
   const handleSubmit = async (e) => {
     e.preventDefault()
+
+    // Validate: departure time must not be in the past if date is today
+    if (form.departure_date === today && form.departure_time) {
+      const now = new Date()
+      const [hh, mm] = form.departure_time.split(':')
+      const dep = new Date()
+      dep.setHours(Number(hh), Number(mm), 0, 0)
+      if (dep <= now) {
+        toast.error('Departure time cannot be in the past')
+        return
+      }
+    }
+
+    // Validate: arrival time must be after departure time
+    if (form.departure_time && form.estimated_arrival_time) {
+      if (form.estimated_arrival_time <= form.departure_time) {
+        toast.error('Arrival time must be after departure time')
+        return
+      }
+    }
+
     setLoading(true)
     try {
       const { data } = await api.postRide(form)
@@ -37,7 +59,6 @@ export default function PostRide() {
     }
   }
 
-  const today = new Date().toISOString().split('T')[0]
 
   return (
     <div className='max-w-2xl mx-auto px-4 py-8'>
@@ -92,6 +113,7 @@ export default function PostRide() {
               <div>
                 <label className='block text-sm font-medium text-gray-700 mb-1'>Arrival Time</label>
                 <input type='time' className='input-field' value={form.estimated_arrival_time}
+                  min={form.departure_time || undefined}
                   onChange={e => setForm({...form, estimated_arrival_time: e.target.value})} />
               </div>
             </div>

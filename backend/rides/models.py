@@ -100,6 +100,16 @@ class Ride(models.Model):
             models.Index(fields=['from_city', 'to_city', 'departure_date']),
             models.Index(fields=['status', 'departure_date']),
         ]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(available_seats__gte=0),
+                name='seats_cannot_be_negative',
+            ),
+            models.CheckConstraint(
+                condition=models.Q(available_seats__lte=models.F('total_seats')),
+                name='seats_cannot_exceed_total',
+            ),
+        ]
 
     def save(self, *args, **kwargs):
         if not self.pk:
@@ -123,6 +133,7 @@ class Booking(models.Model):
         ('confirmed', 'Confirmed'),
         ('cancelled', 'Cancelled'),
         ('completed', 'Completed'),
+        ('expired', 'Expired'),
     ]
 
     ride = models.ForeignKey(
@@ -138,12 +149,15 @@ class Booking(models.Model):
     status = models.CharField(
         max_length=20, choices=STATUS_CHOICES, default='pending', db_index=True
     )
+    expires_at = models.DateTimeField(
+        null=True, blank=True,
+        help_text='Pending bookings expire after 15 minutes if unpaid.'
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         db_table = 'bookings'
-        unique_together = [('ride', 'passenger')]  # One booking per ride per passenger
 
     def __str__(self):
         return f'Booking#{self.pk}: {self.passenger.full_name} on ride#{self.ride_id}'
@@ -164,12 +178,14 @@ class Review(models.Model):
         db_table = 'reviews'
 
     def save(self, *args, **kwargs):
+        is_new = self.pk is None
         super().save(*args, **kwargs)
-        # Recalculate reviewed user's average rating
-        from django.db.models import Avg
-        avg = Review.objects.filter(reviewed=self.reviewed).aggregate(
-            avg=Avg('rating')
-        )['avg']
-        if avg is not None:
-            self.reviewed.rating = round(avg, 2)
-            self.reviewed.save(update_fields=['rating'])
+        # Only recalculate rating on new review creation
+        if is_new:
+            from django.db.models import Avg
+            avg = Review.objects.filter(reviewed=self.reviewed).aggregate(
+                avg=Avg('rating')
+            )['avg']
+            if avg is not None:
+                self.reviewed.rating = round(avg, 2)
+                self.reviewed.save(update_fields=['rating'])
